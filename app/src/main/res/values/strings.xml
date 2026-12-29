@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NFC Counter</string>
+    <string name="history_button">History</string>
+    <string name="change_tag_button">Change Tag</string>
+    <string name="history_title">History</string>
+
+    <string name="status_no_tag">No tag saved</string>
+    <string name="status_tag_paired">Tag saved</string>
+    <string name="status_pairing">Waiting for new tag</string>
+
+    <string name="round_label">Round %1$d</string>
+    <string name="round_complete_label">Round %1$d complete</string>
+    <string name="hint_hold_reset">Hold counter to reset</string>
+    <string name="hint_first_tap">Tap your NFC tag to save it and start counting</string>
+    <string name="hint_tap_ready">Tap your saved tag to add 1</string>
+    <string name="hint_round_complete">Next tap starts Round %1$d at 1</string>
+
+    <string name="nfc_disabled_message">NFC is turned off. Tap here to open NFC settings.</string>
+    <string name="nfc_unavailable_message">This phone does not have NFC hardware.</string>
+
+    <string name="pairing_banner_title">Waiting for your new NFC tag</string>
+    <string name="pairing_banner_subtitle">Tap the tag you want to use. This tap will not be counted.</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="change_tag_dialog_title">Change NFC tag?</string>
+    <string name="change_tag_dialog_message">The next NFC tag you tap will replace your saved tag. Your count and history will be kept, and the pairing tap will not be counted.</string>
+    <string name="change_tag_dialog_message_first">The next NFC tag you tap will be saved as your tag. Your count and history will be kept, and the pairing tap will not be counted.</string>
+    <string name="change_tag_confirm">Change Tag</string>
+
+    <string name="reset_dialog_title">Reset counter?</string>
+    <string name="reset_dialog_message">Reset the current count to 0? Your history and saved tag will be kept.</string>
+    <string name="reset_confirm">Reset</string>
+
+    <string name="feedback_first_tag_saved">Tag saved · Tap 1 recorded</string>
+    <string name="feedback_tap_recorded">Tap recorded (%1$d of 12)</string>
+    <string name="feedback_round_complete">Round %1$d complete!</string>
+    <string name="feedback_new_tag_saved">New tag saved · Count unchanged</string>
+    <string name="feedback_ignored_tag">Ignored different tag</string>
+    <string name="feedback_duplicate_ignored">Tap already counted</string>
+    <string name="feedback_unreadable_tag">Could not read tag ID</string>
+    <string name="feedback_counter_reset">Counter reset to 0</string>
+    <string name="feedback_pairing_cancelled">Change Tag cancelled</string>
+
+    <string name="history_empty_title">No taps yet</string>
+    <string name="history_empty_subtitle">Your NFC taps will appear here with date, time, round, and count.</string>
+    <string name="history_row_label">Round %1$d · Tap %2$d of 12</string>
+    <string name="history_round_complete_badge">Round complete</string>
+    <string name="history_summary_total">Total taps: %1$d</string>
+    <string name="history_summary_rounds">Completed rounds: %1$d</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_counter">Tap counter: %1$d of 12. Long press to reset.</string>
+</resources>

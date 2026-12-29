@@ -1,0 +1,66 @@
+package com.nfccounter.app
+
+import android.content.Context
+import android.os.SystemClock
+
+/**
+ * Thread-safe coordinator coupling TapCounterEngine with persistent local storage.
+ */
+object TapCoordinator {
+
+    private val lock = Any()
+
+    fun getState(context: Context): CounterState = synchronized(lock) {
+        AppStorage.get(context).loadState()
+    }
+
+    fun handleTagBytes(context: Context, tagIdBytes: ByteArray?): TapResult = synchronized(lock) {
+        val storage = AppStorage.get(context)
+        val current = storage.loadState()
+        val tagIdHex = TapCounterEngine.formatTagId(tagIdBytes)
+        val result = TapCounterEngine.processTagTap(
+            current = current,
+            rawTagId = tagIdHex,
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            nowWallMs = System.currentTimeMillis()
+        )
+        when (result) {
+            is TapResult.FirstTagSavedAndCounted -> {
+                storage.insertHistory(result.entry)
+                storage.saveState(result.state)
+            }
+            is TapResult.Counted -> {
+                storage.insertHistory(result.entry)
+                storage.saveState(result.state)
+            }
+            is TapResult.NewTagPaired -> {
+                storage.saveState(result.state)
+            }
+            is TapResult.IgnoredDifferentTag,
+            is TapResult.IgnoredDuplicateTap,
+            is TapResult.InvalidTag -> Unit
+        }
+        result
+    }
+
+    fun startChangeTag(context: Context): CounterState = synchronized(lock) {
+        val storage = AppStorage.get(context)
+        val updated = TapCounterEngine.startChangeTag(storage.loadState())
+        storage.saveState(updated)
+        updated
+    }
+
+    fun cancelChangeTag(context: Context): CounterState = synchronized(lock) {
+        val storage = AppStorage.get(context)
+        val updated = TapCounterEngine.cancelChangeTag(storage.loadState())
+        storage.saveState(updated)
+        updated
+    }
+
+    fun resetCount(context: Context): CounterState = synchronized(lock) {
+        val storage = AppStorage.get(context)
+        val updated = TapCounterEngine.resetCount(storage.loadState())
+        storage.saveState(updated)
+        updated
+    }
+}
