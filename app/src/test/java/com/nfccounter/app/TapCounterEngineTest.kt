@@ -262,4 +262,114 @@ class TapCounterEngineTest {
         val invalid = TapCounterEngine.processTagTap(CounterState(), "   ", 1000L, 1000L)
         assertTrue(invalid is TapResult.InvalidTag)
     }
+
+    @Test
+    fun recalculateHistoryReassignsRoundsAndCompleteFlagsAcrossRoundBoundary() {
+        // Simulate 13 taps where tap #5 was deleted (12 remain).
+        val remaining = (1L..12L).map { idx ->
+            TapHistoryEntry(
+                id = if (idx >= 5L) idx + 1L else idx,
+                timestampMillis = 1_700_000_000_000L + idx * 5_000L,
+                round = if (idx == 12L) 2 else 1,
+                count = if (idx == 12L) 1 else idx.toInt(),
+                isRoundComplete = idx == 11L
+            )
+        }
+        val recalculated = TapCounterEngine.recalculateHistory(remaining)
+        assertEquals(12, recalculated.size)
+        for (i in 0..10) {
+            assertEquals(1, recalculated[i].round)
+            assertEquals(i + 1, recalculated[i].count)
+            assertFalse(recalculated[i].isRoundComplete)
+            assertEquals(remaining[i].timestampMillis, recalculated[i].timestampMillis)
+        }
+        assertEquals(1, recalculated[11].round)
+        assertEquals(12, recalculated[11].count)
+        assertTrue(recalculated[11].isRoundComplete)
+
+        val current = CounterState(
+            savedTagId = "04A1B2C3",
+            currentCount = 1,
+            currentRound = 2,
+            lastTapTagId = "04A1B2C3",
+            lastTapElapsedMs = 50_000L,
+            lastTapWallMs = 1_700_000_050_000L
+        )
+        val updatedState = TapCounterEngine.stateFromRecalculatedHistory(current, recalculated)
+        assertEquals("04A1B2C3", updatedState.savedTagId)
+        assertEquals(12, updatedState.currentCount)
+        assertEquals(1, updatedState.currentRound)
+        assertEquals(0L, updatedState.lastTapElapsedMs)
+        assertEquals(0L, updatedState.lastTapWallMs)
+    }
+
+    @Test
+    fun recalculateHistoryHandlesTwentyFiveTapsAndEmptyList() {
+        val entries = (1L..25L).map { idx ->
+            TapHistoryEntry(id = idx, timestampMillis = idx * 1000L, round = 99, count = 99, isRoundComplete = false)
+        }
+        val recalculated = TapCounterEngine.recalculateHistory(entries)
+        assertEquals(1, recalculated[0].round)
+        assertEquals(1, recalculated[0].count)
+        assertTrue(recalculated[11].isRoundComplete)
+        assertEquals(2, recalculated[12].round)
+        assertEquals(1, recalculated[12].count)
+        assertTrue(recalculated[23].isRoundComplete)
+        assertEquals(3, recalculated[24].round)
+        assertEquals(1, recalculated[24].count)
+        assertFalse(recalculated[24].isRoundComplete)
+
+        val emptyState = TapCounterEngine.stateFromRecalculatedHistory(
+            CounterState(savedTagId = "TAG123", currentCount = 1, currentRound = 1),
+            emptyList()
+        )
+        assertEquals("TAG123", emptyState.savedTagId)
+        assertEquals(0, emptyState.currentCount)
+        assertEquals(0, emptyState.currentRound)
+        assertNull(emptyState.lastTapTagId)
+    }
+
+    @Test
+    fun deleteAllHistoryResetsCountAndRoundToZeroWhileKeepingTag() {
+        val initial = CounterState(
+            savedTagId = "MYTAG01",
+            currentCount = 9,
+            currentRound = 4,
+            isWaitingForNewTag = false,
+            lastTapTagId = "MYTAG01",
+            lastTapElapsedMs = 10_000L,
+            lastTapWallMs = 1_700_000_010_000L
+        )
+        val afterDeleteAll = TapCounterEngine.stateAfterDeleteAllHistory(initial)
+        assertEquals("MYTAG01", afterDeleteAll.savedTagId)
+        assertEquals(0, afterDeleteAll.currentCount)
+        assertEquals(0, afterDeleteAll.currentRound)
+        assertNull(afterDeleteAll.lastTapTagId)
+        assertEquals(0L, afterDeleteAll.lastTapElapsedMs)
+        assertEquals(0L, afterDeleteAll.lastTapWallMs)
+
+        // Next tap right after Delete all history becomes Round 1, Tap 1.
+        val nextTap = TapCounterEngine.processTagTap(
+            current = afterDeleteAll,
+            rawTagId = "MYTAG01",
+            nowElapsedMs = 10_100L,
+            nowWallMs = 1_700_000_010_100L
+        )
+        assertTrue(nextTap is TapResult.Counted)
+        nextTap as TapResult.Counted
+        assertEquals(1, nextTap.state.currentRound)
+        assertEquals(1, nextTap.state.currentCount)
+        assertEquals(1, nextTap.entry.round)
+        assertEquals(1, nextTap.entry.count)
+        assertFalse(nextTap.entry.isRoundComplete)
+    }
+
+    @Test
+    fun resetCountAtRoundZeroStaysRoundZero() {
+        val state = CounterState(savedTagId = "MYTAG01", currentCount = 0, currentRound = 0)
+        val reset = TapCounterEngine.resetCount(state)
+        assertEquals(0, reset.currentCount)
+        assertEquals(0, reset.currentRound)
+        assertEquals("MYTAG01", reset.savedTagId)
+    }
 }

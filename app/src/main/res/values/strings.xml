@@ -50,4 +50,20 @@
     <string name="history_summary_rounds">Completed rounds: %1$d</string>
     <string name="cd_back">Back</string>
     <string name="cd_counter">Tap counter: %1$d of 12. Long press to reset.</string>
+
+    <string name="undo_button">Undo</string>
+    <string name="feedback_tap_undone">Last tap undone</string>
+    <string name="feedback_nothing_to_undo">No taps to undo</string>
+
+    <string name="delete_all_history_button">Delete all history</string>
+    <string name="delete_tap_dialog_title">Delete this tap?</string>
+    <string name="delete_tap_dialog_message">Delete %1$s (%2$s)? Remaining taps will be recalculated at 12 per round.</string>
+    <string name="delete_confirm">Delete</string>
+    <string name="feedback_tap_deleted">Tap deleted · Counts updated</string>
+
+    <string name="delete_all_dialog_title">Delete all history?</string>
+    <string name="delete_all_dialog_message">This permanently deletes all recorded taps and resets the counter and round to 0. Your saved NFC tag will be kept.</string>
+    <string name="delete_all_confirm">Delete all</string>
+    <string name="feedback_all_history_deleted">History deleted · Counter and round reset to 0</string>
+    <string name="cd_delete_tap">Delete tap</string>
 </resources>

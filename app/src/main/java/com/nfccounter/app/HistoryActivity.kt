@@ -1,6 +1,7 @@
 package com.nfccounter.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Bundle
@@ -25,6 +26,7 @@ class HistoryActivity : Activity() {
     private lateinit var summaryRoundsText: TextView
     private lateinit var historyListView: ListView
     private lateinit var emptyState: View
+    private lateinit var deleteAllHistoryButton: View
 
     private val readerCallback = NfcAdapter.ReaderCallback { tag: Tag ->
         runOnUiThread {
@@ -84,8 +86,15 @@ class HistoryActivity : Activity() {
         summaryRoundsText = findViewById(R.id.summaryRoundsText)
         historyListView = findViewById(R.id.historyListView)
         emptyState = findViewById(R.id.emptyState)
+        deleteAllHistoryButton = findViewById(R.id.deleteAllHistoryButton)
 
-        adapter = HistoryAdapter(this)
+        deleteAllHistoryButton.setOnClickListener {
+            confirmDeleteAllHistory()
+        }
+
+        adapter = HistoryAdapter(this) { entry, label, dateTime ->
+            confirmDeleteSingleTap(entry, label, dateTime)
+        }
         historyListView.adapter = adapter
     }
 
@@ -100,6 +109,37 @@ class HistoryActivity : Activity() {
         super.onPause()
     }
 
+    private fun confirmDeleteSingleTap(entry: TapHistoryEntry, label: String, dateTime: String) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.delete_tap_dialog_title)
+            .setMessage(getString(R.string.delete_tap_dialog_message, label, dateTime))
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.delete_confirm) { _, _ ->
+                val (deleted, _) = TapCoordinator.deleteTap(this, entry.id)
+                if (deleted) {
+                    NfcHelpers.vibrateTap(this)
+                    Toast.makeText(this, R.string.feedback_tap_deleted, Toast.LENGTH_SHORT).show()
+                }
+                loadHistory()
+            }
+            .show()
+    }
+
+    private fun confirmDeleteAllHistory() {
+        if (!TapCoordinator.hasHistory(this)) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.delete_all_dialog_title)
+            .setMessage(R.string.delete_all_dialog_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.delete_all_confirm) { _, _ ->
+                TapCoordinator.deleteAllHistory(this)
+                NfcHelpers.vibrateTap(this)
+                Toast.makeText(this, R.string.feedback_all_history_deleted, Toast.LENGTH_SHORT).show()
+                loadHistory()
+            }
+            .show()
+    }
+
     private fun loadHistory() {
         val storage = AppStorage.get(this)
         val entries = storage.getHistoryNewestFirst()
@@ -112,9 +152,14 @@ class HistoryActivity : Activity() {
         val isEmpty = entries.isEmpty()
         historyListView.visibility = if (isEmpty) View.GONE else View.VISIBLE
         emptyState.visibility = if (isEmpty) View.VISIBLE else View.GONE
+        deleteAllHistoryButton.isEnabled = !isEmpty
+        deleteAllHistoryButton.alpha = if (isEmpty) 0.45f else 1f
     }
 
-    private class HistoryAdapter(private val activity: Activity) : BaseAdapter() {
+    private class HistoryAdapter(
+        private val activity: Activity,
+        private val onDeleteClick: (TapHistoryEntry, String, String) -> Unit
+    ) : BaseAdapter() {
 
         private val inflater = LayoutInflater.from(activity)
         private val items = ArrayList<TapHistoryEntry>()
@@ -148,7 +193,8 @@ class HistoryActivity : Activity() {
                     countBadge = view.findViewById(R.id.countBadge),
                     roundCountText = view.findViewById(R.id.roundCountText),
                     roundCompletePill = view.findViewById(R.id.roundCompletePill),
-                    dateTimeText = view.findViewById(R.id.dateTimeText)
+                    dateTimeText = view.findViewById(R.id.dateTimeText),
+                    deleteTapButton = view.findViewById(R.id.deleteTapButton)
                 )
                 view.tag = holder
             } else {
@@ -160,14 +206,15 @@ class HistoryActivity : Activity() {
             val localDateTime = Instant.ofEpochMilli(entry.timestampMillis).atZone(zoneId)
             val dateStr = dateFormatter.format(localDateTime)
             val timeStr = timeFormatter.format(localDateTime)
+            val rowLabel = activity.getString(R.string.history_row_label, entry.round, entry.count)
+            val formattedDateTime = "$dateStr · $timeStr"
 
             holder.countBadge.text = entry.count.toString()
-            holder.roundCountText.text = activity.getString(
-                R.string.history_row_label,
-                entry.round,
-                entry.count
-            )
-            holder.dateTimeText.text = "$dateStr · $timeStr"
+            holder.roundCountText.text = rowLabel
+            holder.dateTimeText.text = formattedDateTime
+            holder.deleteTapButton.setOnClickListener {
+                onDeleteClick(entry, rowLabel, formattedDateTime)
+            }
 
             if (entry.isRoundComplete) {
                 holder.rowCard.setBackgroundResource(R.drawable.bg_card_complete)
@@ -189,7 +236,8 @@ class HistoryActivity : Activity() {
             val countBadge: TextView,
             val roundCountText: TextView,
             val roundCompletePill: TextView,
-            val dateTimeText: TextView
+            val dateTimeText: TextView,
+            val deleteTapButton: View
         )
     }
 }

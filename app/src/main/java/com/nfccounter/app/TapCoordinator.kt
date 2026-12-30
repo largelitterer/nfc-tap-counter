@@ -63,4 +63,41 @@ object TapCoordinator {
         storage.saveState(updated)
         updated
     }
+
+    fun hasHistory(context: Context): Boolean = synchronized(lock) {
+        AppStorage.get(context).hasHistory()
+    }
+
+    fun undoLastTap(context: Context): Pair<Boolean, CounterState> = synchronized(lock) {
+        val storage = AppStorage.get(context)
+        val current = storage.loadState()
+        val (deleted, recalculated) = storage.deleteLastTapAndRecalculate()
+        if (!deleted) {
+            return@synchronized false to current
+        }
+        val updated = TapCounterEngine.stateFromRecalculatedHistory(current, recalculated)
+        storage.saveState(updated)
+        true to updated
+    }
+
+    fun deleteTap(context: Context, entryId: Long): Pair<Boolean, CounterState> = synchronized(lock) {
+        val storage = AppStorage.get(context)
+        val current = storage.loadState()
+        val (deleted, recalculated) = storage.deleteTapByIdAndRecalculate(entryId)
+        if (!deleted) {
+            return@synchronized false to current
+        }
+        val updated = TapCounterEngine.stateFromRecalculatedHistory(current, recalculated)
+        storage.saveState(updated)
+        true to updated
+    }
+
+    fun deleteAllHistory(context: Context): CounterState = synchronized(lock) {
+        val storage = AppStorage.get(context)
+        val current = storage.loadState()
+        storage.deleteAllHistory()
+        val updated = TapCounterEngine.stateAfterDeleteAllHistory(current)
+        storage.saveState(updated)
+        updated
+    }
 }

@@ -14,7 +14,7 @@ class AppStorage private constructor(context: Context) {
         return CounterState(
             savedTagId = prefs.getString(KEY_SAVED_TAG_ID, null),
             currentCount = prefs.getInt(KEY_CURRENT_COUNT, 0).coerceIn(0, TapCounterEngine.TAPS_PER_ROUND),
-            currentRound = prefs.getInt(KEY_CURRENT_ROUND, 1).coerceAtLeast(1),
+            currentRound = prefs.getInt(KEY_CURRENT_ROUND, 1).coerceAtLeast(0),
             isWaitingForNewTag = prefs.getBoolean(KEY_WAITING_FOR_NEW_TAG, false),
             lastTapTagId = prefs.getString(KEY_LAST_TAP_TAG_ID, null),
             lastTapElapsedMs = prefs.getLong(KEY_LAST_TAP_ELAPSED_MS, 0L),
@@ -91,6 +91,108 @@ class AppStorage private constructor(context: Context) {
                 HistorySummary(0, 0)
             }
         }
+    }
+
+    fun hasHistory(): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery("SELECT EXISTS(SELECT 1 FROM $TABLE_HISTORY LIMIT 1)", null).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
+        }
+    }
+
+    fun deleteLastTapAndRecalculate(): Pair<Boolean, List<TapHistoryEntry>> {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            val latestId = db.rawQuery(
+                "SELECT $COL_ID FROM $TABLE_HISTORY ORDER BY $COL_ID DESC LIMIT 1",
+                null
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) else null
+            }
+            if (latestId == null) {
+                db.setTransactionSuccessful()
+                return false to emptyList()
+            }
+            db.delete(TABLE_HISTORY, "$COL_ID = ?", arrayOf(latestId.toString()))
+            val recalculated = recalculateInTransaction(db)
+            db.setTransactionSuccessful()
+            return true to recalculated
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun deleteTapByIdAndRecalculate(entryId: Long): Pair<Boolean, List<TapHistoryEntry>> {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            val deleted = db.delete(TABLE_HISTORY, "$COL_ID = ?", arrayOf(entryId.toString()))
+            val recalculated = recalculateInTransaction(db)
+            db.setTransactionSuccessful()
+            return (deleted > 0) to recalculated
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun deleteAllHistory() {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_HISTORY, null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun recalculateInTransaction(db: SQLiteDatabase): List<TapHistoryEntry> {
+        val chronological = ArrayList<TapHistoryEntry>()
+        db.query(
+            TABLE_HISTORY,
+            arrayOf(COL_ID, COL_TIMESTAMP, COL_ROUND, COL_COUNT, COL_ROUND_COMPLETE),
+            null,
+            null,
+            null,
+            null,
+            "$COL_ID ASC"
+        ).use { cursor ->
+            val idIdx = cursor.getColumnIndexOrThrow(COL_ID)
+            val tsIdx = cursor.getColumnIndexOrThrow(COL_TIMESTAMP)
+            val roundIdx = cursor.getColumnIndexOrThrow(COL_ROUND)
+            val countIdx = cursor.getColumnIndexOrThrow(COL_COUNT)
+            val completeIdx = cursor.getColumnIndexOrThrow(COL_ROUND_COMPLETE)
+            while (cursor.moveToNext()) {
+                chronological.add(
+                    TapHistoryEntry(
+                        id = cursor.getLong(idIdx),
+                        timestampMillis = cursor.getLong(tsIdx),
+                        round = cursor.getInt(roundIdx),
+                        count = cursor.getInt(countIdx),
+                        isRoundComplete = cursor.getInt(completeIdx) == 1
+                    )
+                )
+            }
+        }
+
+        val recalculated = TapCounterEngine.recalculateHistory(chronological)
+        val values = ContentValues()
+        for (i in chronological.indices) {
+            val oldEntry = chronological[i]
+            val newEntry = recalculated[i]
+            if (oldEntry.round != newEntry.round ||
+                oldEntry.count != newEntry.count ||
+                oldEntry.isRoundComplete != newEntry.isRoundComplete
+            ) {
+                values.clear()
+                values.put(COL_ROUND, newEntry.round)
+                values.put(COL_COUNT, newEntry.count)
+                values.put(COL_ROUND_COMPLETE, if (newEntry.isRoundComplete) 1 else 0)
+                db.update(TABLE_HISTORY, values, "$COL_ID = ?", arrayOf(newEntry.id.toString()))
+            }
+        }
+        return recalculated
     }
 
     private class HistoryDbHelper(context: Context) :

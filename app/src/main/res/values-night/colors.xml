@@ -25,6 +25,10 @@
     <color name="warning_soft">#312008</color>
     <color name="warning_border">#78350F</color>
 
+    <color name="danger">#F87171</color>
+    <color name="danger_soft">#3B1419</color>
+    <color name="danger_border">#7F1D1D</color>
+
     <color name="status_idle">#64748B</color>
     <color name="ripple_neutral">#22FFFFFF</color>
     <color name="ripple_primary">#33FFFFFF</color>

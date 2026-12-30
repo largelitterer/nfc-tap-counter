@@ -107,7 +107,7 @@ object TapCounterEngine {
         val nextRound = if (current.currentCount >= TAPS_PER_ROUND) {
             current.currentRound + 1
         } else {
-            current.currentRound.coerceAtLeast(1)
+            current.currentRound.coerceAtLeast(0)
         }
         return current.copy(
             currentCount = 0,
@@ -115,9 +115,66 @@ object TapCounterEngine {
         )
     }
 
+    /**
+     * Reassigns round numbers, per-round counts (1..12), and round-complete flags
+     * from a chronologically ordered list of remaining taps.
+     */
+    fun recalculateHistory(chronologicalEntries: List<TapHistoryEntry>): List<TapHistoryEntry> {
+        return chronologicalEntries.mapIndexed { index, entry ->
+            val round = (index / TAPS_PER_ROUND) + 1
+            val count = (index % TAPS_PER_ROUND) + 1
+            entry.copy(
+                round = round,
+                count = count,
+                isRoundComplete = count == TAPS_PER_ROUND
+            )
+        }
+    }
+
+    /**
+     * Updates counter state from recalculated history while keeping the saved NFC tag
+     * and pairing mode untouched. Clears debounce timestamps so an intentional re-tap
+     * after undo/delete is accepted immediately.
+     */
+    fun stateFromRecalculatedHistory(
+        current: CounterState,
+        recalculatedChronological: List<TapHistoryEntry>
+    ): CounterState {
+        val last = recalculatedChronological.lastOrNull()
+        return if (last == null) {
+            current.copy(
+                currentCount = 0,
+                currentRound = 0,
+                lastTapTagId = null,
+                lastTapElapsedMs = 0L,
+                lastTapWallMs = 0L
+            )
+        } else {
+            current.copy(
+                currentCount = last.count,
+                currentRound = last.round,
+                lastTapElapsedMs = 0L,
+                lastTapWallMs = 0L
+            )
+        }
+    }
+
+    fun stateAfterDeleteAllHistory(current: CounterState): CounterState {
+        return current.copy(
+            currentCount = 0,
+            currentRound = 0,
+            lastTapTagId = null,
+            lastTapElapsedMs = 0L,
+            lastTapWallMs = 0L
+        )
+    }
+
     private fun computeNextRoundAndCount(current: CounterState): Pair<Int, Int> {
-        val safeRound = current.currentRound.coerceAtLeast(1)
         val safeCount = current.currentCount.coerceIn(0, TAPS_PER_ROUND)
+        if (current.currentRound <= 0 && safeCount == 0) {
+            return 1 to 1
+        }
+        val safeRound = current.currentRound.coerceAtLeast(1)
         return if (safeCount >= TAPS_PER_ROUND) {
             (safeRound + 1) to 1
         } else {

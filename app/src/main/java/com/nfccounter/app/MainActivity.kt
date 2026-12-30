@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var roundText: TextView
     private lateinit var outOfText: TextView
     private lateinit var feedbackText: TextView
+    private lateinit var undoButton: View
 
     private var transientFeedback: String? = null
     private var transientFeedbackColorRes: Int = R.color.text_secondary
@@ -61,6 +62,7 @@ class MainActivity : Activity() {
         roundText = findViewById(R.id.roundText)
         outOfText = findViewById(R.id.outOfText)
         feedbackText = findViewById(R.id.feedbackText)
+        undoButton = findViewById(R.id.undoButton)
 
         nfcBanner.setOnClickListener {
             if (nfcAdapter != null) {
@@ -72,6 +74,24 @@ class MainActivity : Activity() {
             val state = TapCoordinator.cancelChangeTag(this)
             showTransientFeedback(getString(R.string.feedback_pairing_cancelled), R.color.text_secondary)
             renderState(state)
+        }
+
+        undoButton.setOnClickListener {
+            val (undone, updated) = TapCoordinator.undoLastTap(this)
+            if (undone) {
+                NfcHelpers.vibrateTap(this)
+                animateCounterPulse()
+                showTransientFeedback(
+                    getString(R.string.feedback_tap_undone),
+                    R.color.text_secondary
+                )
+            } else {
+                showTransientFeedback(
+                    getString(R.string.feedback_nothing_to_undo),
+                    R.color.text_muted
+                )
+            }
+            renderState(updated)
         }
 
         findViewById<View>(R.id.historyButton).setOnClickListener {
@@ -266,6 +286,10 @@ class MainActivity : Activity() {
         }
 
         pairingBanner.visibility = if (state.isWaitingForNewTag) View.VISIBLE else View.GONE
+
+        val canUndo = TapCoordinator.hasHistory(this)
+        undoButton.isEnabled = canUndo
+        undoButton.alpha = if (canUndo) 1f else 0.45f
 
         when {
             state.isWaitingForNewTag -> {

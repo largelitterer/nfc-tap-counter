@@ -29,38 +29,24 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Configure release signing
+      - name: Configure persistent release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "Using repository signing keystore secret"
-            echo "$KEYSTORE_BASE64" | base64 -d > release-keystore.jks
-            echo "KEYSTORE_PATH=release-keystore.jks" >> "$GITHUB_ENV"
-            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-          else
-            echo "No KEYSTORE_BASE64 secret configured; generating signing keystore for this build"
-            PW="$(openssl rand -hex 16)"
-            keytool -genkeypair -v \
-              -keystore release-keystore.jks \
-              -storetype PKCS12 \
-              -alias nfc-counter \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "$PW" \
-              -keypass "$PW" \
-              -dname "CN=NFC Counter, O=Personal Utility, C=US"
-            echo "KEYSTORE_PATH=release-keystore.jks" >> "$GITHUB_ENV"
-            echo "KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=nfc-counter" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$PW" >> "$GITHUB_ENV"
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing required signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Refusing to generate a new signing key."
+            exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > release-keystore.jks
+          keytool -list -keystore release-keystore.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "KEYSTORE_PATH=release-keystore.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "Persistent signing keystore configured and verified."
 
       - name: Run unit tests
         run: gradle testDebugUnitTest
@@ -71,6 +57,10 @@ jobs:
       - name: Verify APK signature and copy artifact
         run: |
           APK_IN="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_IN" ]; then
+            echo "::error::Expected signed release APK not found at $APK_IN"
+            exit 1
+          fi
           VERSION="${GITHUB_REF_NAME#v}"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             APK_OUT="nfc-counter-v${VERSION}.apk"
@@ -79,10 +69,17 @@ jobs:
           fi
           cp "$APK_IN" "$APK_OUT"
           APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
-          "$APKSIGNER" verify --verbose "$APK_OUT"
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_OUT")"
+          echo "$VERIFY_OUT"
+          CERT_SHA256="$(echo "$VERIFY_OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          if [ -z "$CERT_SHA256" ]; then
+            echo "::error::Could not extract signer certificate SHA-256 fingerprint"
+            exit 1
+          fi
           ls -lh "$APK_OUT"
           echo "APK_OUT=$APK_OUT" >> "$GITHUB_ENV"
           echo "APK_SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')" >> "$GITHUB_ENV"
+          echo "CERT_SHA256=$CERT_SHA256" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -98,9 +95,11 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           NOTES="Signed, installable release APK for NFC Counter (${TAG}).
 
+          - Package: \`com.nfccounter.app\`
           - Minimum Android version: 8.0 (API 26) · Target: Android 15 (API 35)
           - Permissions: \`NFC\` and \`VIBRATE\` only (no internet, login, ads, or unnecessary libraries)
-          - SHA-256: \`${APK_SHA256}\`
+          - APK SHA-256: \`${APK_SHA256}\`
+          - Signer certificate SHA-256: \`${CERT_SHA256}\`
           - Unit tests: passed in CI
           - Verified with \`apksigner verify\`"
 
@@ -110,3 +109,7 @@ jobs:
           else
             gh release create "$TAG" "$APK_OUT" --title "NFC Counter ${TAG}" --notes "$NOTES"
           fi
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f release-keystore.jks
